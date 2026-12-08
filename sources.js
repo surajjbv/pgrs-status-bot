@@ -198,8 +198,10 @@ export async function emunicipal({ rec }) {
   const A = 'https://emunicipal.ap.gov.in/apiv1',
     ulb = rec.ULB_ID,
     app = rec.APP;
+  // The site drops connections now and then ("fetch failed"): one more try after 20 s before giving up.
+  const call = (p) => fetch(A + p, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(60000) });
   const get = async (p) => {
-    const r = await fetch(A + p, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(60000) });
+    const r = await call(p).catch(() => new Promise((ok) => setTimeout(ok, 20000)).then(() => call(p)));
     if (!r.ok) throw new Error(`${p}: HTTP ${r.status}`);
     return (await r.json()).data;
   };
