@@ -23,6 +23,7 @@ runBot({
     whatsappDir: 'data', // folder holding wa-auth/ (the linked WhatsApp login); can be shared with other bots
     captchaTries: 8, // per site; a wrong read just costs a new captcha
     debugCaptcha: false, // save each captcha with the model's reading in data/
+    ekhataHolidays: [], // 'yyyy-mm-dd' Karnataka holidays, not working days for the e-Khata objection period
     shortLinks: true, // TinyURL links in the message (each URL is sent to tinyurl.com once); false: full links
   },
   env: ['GROUP_NAME'],
