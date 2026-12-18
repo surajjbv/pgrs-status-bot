@@ -364,10 +364,14 @@ export async function ecourts({ rec, cfg, log, read }) {
       page = await browser.newPage();
       await page.setUserAgent(UA);
       await page.setViewport({ width: 1280, height: 900, deviceScaleFactor: 2 });
-      await page.goto(HOME, { waitUntil: 'networkidle2', timeout: 60000 });
-      const img = await page.waitForSelector('#captcha_image', { timeout: 30000 }).catch(() => null);
+      const res = await page.goto(HOME, { waitUntil: 'networkidle2', timeout: 60000 });
       // The site turns a client away for a while (HTTP 405, "Search Page not Found") after a few lookups close
-      // together; trying again only makes it longer, so give up and let the next run check.
+      // together; trying again only makes it longer, so give up at once and let the next run check.
+      if (res?.status() === 405)
+        throw new Error(
+          `the site is turning this Mac away for now (HTTP 405, ${clip(await page.evaluate(() => document.body.innerText), 60)})`,
+        );
+      const img = await page.waitForSelector('#captcha_image', { timeout: 30000 }).catch(() => null);
       if (!img)
         throw new Error(
           `the site is turning this Mac away for now (${clip(await page.evaluate(() => document.body.innerText), 80)})`,
