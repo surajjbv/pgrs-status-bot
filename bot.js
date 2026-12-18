@@ -5,9 +5,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ConfigError, expandHome, llm, ModelBusy, openWhatsApp, ROOT, runBot } from './kit.js';
 import { digest, RECORD_KEY, readCaptcha, records } from './rules.js';
-import { emunicipal, ipgrs, pgrs, shortLink } from './sources.js';
+import { ecourts, ekhata, emunicipal, ipgrs, pgrs, shortLink } from './sources.js';
 
-const RUN = { ipgrs, pgrs, emunicipal };
+const RUN = { ipgrs, pgrs, emunicipal, ecourts, ekhata };
 // The record keys in .env (IPGRS_ID, PGRS2_ENABLED, …), so the kit passes them on; rules.js checks their names.
 const envFile = path.join(ROOT, '.env');
 const recordEnv = fs.existsSync(envFile)

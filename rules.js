@@ -45,9 +45,53 @@ export const KINDS = {
     captcha: false,
     url: () => 'https://emunicipal.ap.gov.in/services/property-tax/application-status',
   },
+  ecourts: {
+    prefix: 'ECOURTS',
+    title: 'Court Case',
+    need: ['CNR'],
+    number: 'CNR',
+    captcha: true,
+    url: () => 'https://services.ecourts.gov.in/ecourtindia_v6/',
+  },
+  ekhata: {
+    prefix: 'EKHATA',
+    title: 'e-Khata mutation',
+    need: ['DISTRICT_ID', 'ULB_ID', 'EPID', 'APP'],
+    number: 'APP',
+    captcha: false,
+    url: () => 'https://eaasthi.karnataka.gov.in/office/frmCheckStatusApplication.aspx',
+  },
 };
 const COMMON = ['TITLE', 'URL', 'ENABLED'];
-export const RECORD_KEY = /^(IPGRS|PGRS|EMUN)(\d*)_([A-Z_]+)$/;
+export const RECORD_KEY = /^(IPGRS|PGRS|EMUN|ECOURTS|EKHATA)(\d*)_([A-Z_]+)$/;
+
+// Karnataka e-Khata: the public notice's objection period. A working day skips Sundays, the 2nd and 4th Saturdays
+// and the holidays ('yyyy-mm-dd' in config.json: ekhataHolidays). Dates are UTC midnight.
+const offDay = (d, holidays) => {
+  const dow = d.getUTCDay(),
+    dom = d.getUTCDate();
+  if (dow === 0 || (dow === 6 && [2, 4].includes(Math.ceil(dom / 7)))) return true;
+  return holidays.has(d.toISOString().slice(0, 10));
+};
+/** The date `n` working days after `from` (the day itself is not counted). */
+export function workingDaysAfter(from, n, holidays = new Set()) {
+  let d = from;
+  for (let k = 0; k < n; ) {
+    d = new Date(d.getTime() + 864e5);
+    if (!offDay(d, holidays)) k++;
+  }
+  return d;
+}
+/** 'dd/mm/yyyy hh:mm:ss' (as e-Khata writes a notice's date) -> Date, or null. */
+export function ddmmyyyy(s) {
+  const m = String(s ?? '').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  return m ? new Date(Date.UTC(+m[3], m[2] - 1, +m[1])) : null;
+}
+/** A Date -> 'Thu 24 Dec 2026'. */
+export const dayText = (d) =>
+  d
+    .toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+    .replace(',', '');
 
 /**
  * The records in `env` (.env keys), in .env order: { key, kind, title, number, url, enabled, captcha, fields }, and the
@@ -113,7 +157,8 @@ const name = (site) => `*${site.title}*${site.number ? ` · ${site.number}` : ''
 
 /**
  * One record's lines: ✅ unchanged, 🔔 changed, ⚠️ couldn't check; each ends with its link (`site.link`, the short
- * one, else `site.url`). `prev`: last sent result.
+ * one, else `site.url`). `prev`: last sent result. `r.recap`, if the site gives one, replaces the newest history line
+ * in brief (the court case: the last hearing and what was done).
  */
 export function section(site, prev, r) {
   const link = `   🔗 ${site.link || site.url}`;
@@ -121,12 +166,16 @@ export function section(site, prev, r) {
   const short = r.short ?? r.status;
   const fresh = prev ? r.history.filter((h) => !prev.history.includes(h)) : [];
   if (!prev || (!fresh.length && prev.status === r.status))
-    return [`✅ ${name(site)} — ${short}`, ...(r.history.length ? [`   ↳ ${brief(r.history.at(-1))}`] : []), link].join(
-      '\n',
-    );
+    return [
+      `✅ ${name(site)} — ${short}`,
+      ...(r.recap ? [`   ↳ ${r.recap}`] : r.history.length ? [`   ↳ ${brief(r.history.at(-1))}`] : []),
+      link,
+    ].join('\n');
   const was = prev.short ?? prev.status;
   const out = [`🔔 ${name(site)} — ${was !== short ? `${was} → ${short}` : short}`];
-  if (fresh.length) out.push(`   ↳ ${brief(fresh.at(-1))}${fresh.length > 1 ? ` (+${fresh.length - 1} more)` : ''}`);
+  if (r.recap) out.push(`   ↳ ${r.recap}`);
+  else if (fresh.length)
+    out.push(`   ↳ ${brief(fresh.at(-1))}${fresh.length > 1 ? ` (+${fresh.length - 1} more)` : ''}`);
   out.push(link);
   return out.join('\n');
 }

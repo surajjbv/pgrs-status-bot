@@ -1,9 +1,9 @@
-// The three sites. Each takes one record's .env fields (`rec`: ID, MOBILE, …) and returns { short, status, history[],
+// The sites. Each takes one record's .env fields (`rec`: ID, MOBILE, …) and returns { short, status, history[],
 // latest[] }: history oldest first, latest = the newest update's lines in full. `read(img, len)` reads a captcha.
 import fs from 'node:fs';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
-import { clip, nice, who } from './rules.js';
+import { clip, dayText, ddmmyyyy, nice, who, workingDaysAfter } from './rules.js';
 
 const flat = (s) =>
   String(s ?? '')
@@ -228,6 +228,247 @@ export async function emunicipal({ rec }) {
         )
       : [],
   };
+}
+
+// e-Khata's mutation types, as the notices list writes them
+const MUTATION = {
+  ದಾನ: 'gift',
+  'ಕ್ರಯ/Register Deed': 'sale',
+  'ವಿಭಾಗ ಪತ್ರ': 'partition',
+  'ಪೌತಿ ಖಾತೆ / ಪಿತ್ರಾರ್ಜಿತ': 'inheritance',
+};
+const EKHATA_ESCALATE = Date.UTC(2026, 11, 24); // no public notice by this day: call the CMC revenue section
+
+/**
+ * Karnataka e-Khata mutation (eAasthi's public pages, no login, no captcha): the ePID's status, and the public notice
+ * for the mutation application once it is out. Its objections are open for 15 working days after the notice date.
+ * The notices list is read page by page (ASP.NET postbacks, run inside the page), 25 rows a page.
+ */
+export async function ekhata({ rec, cfg }) {
+  const H = 'https://eaasthi.karnataka.gov.in/office';
+  const holidays = new Set(cfg.ekhataHolidays ?? []);
+  let browser;
+  try {
+    browser = await puppeteer.launch({ headless: true, executablePath: cfg.chromePath, args: ['--no-first-run'] });
+    const page = await browser.newPage();
+    await page.setUserAgent(UA);
+    const navigated = () => page.waitForNavigation({ waitUntil: 'load', timeout: 60000 });
+    // district, then ULB: each choice is a postback that reloads the page
+    const place = async (url) => {
+      await page.goto(url, { waitUntil: 'load', timeout: 60000 });
+      await Promise.all([navigated(), page.select('#ContentPlaceHolder1_ddlDISTRICTCODE', rec.DISTRICT_ID)]);
+      await Promise.all([navigated(), page.select('#ContentPlaceHolder1_ddlULBCODE', rec.ULB_ID)]);
+    };
+
+    // 1. the ePID's status: the line before "Designed By" on the result
+    await place(`${H}/frmCheckStatusApplication.aspx`);
+    await page.type('#ContentPlaceHolder1_txtPRopertyId', rec.EPID);
+    await Promise.all([navigated(), page.click('#ContentPlaceHolder1_BtnSearch')]);
+    const epid = await page.evaluate(() => {
+      const t = document.body.innerText
+        .split('\n')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const i = t.findIndex((s) => s.startsWith('Designed By'));
+      return i > 0 ? t[i - 1] : '';
+    });
+    if (!epid) throw new Error('no status on the ePID result (layout changed?)');
+
+    // 2. the public notices of the ULB: every page, rows of [no, ePID, decision no, ward, block, owner, app:date, type, notice date, link]
+    await place(`${H}/PublicReports/frmPublicNotices.aspx`);
+    await Promise.all([navigated(), page.click('#ContentPlaceHolder1_BtnSearch')]);
+    const notices = await page.evaluate(async () => {
+      const rowsOf = (root) =>
+        [...root.querySelectorAll('table tr')]
+          .map((tr) => [...tr.children].map((td) => td.textContent.replace(/\s+/g, ' ').trim()))
+          .filter((r) => /^\d+$/.test(r[0] ?? '') && /^\d+:/.test(r[6] ?? ''));
+      const fd = new FormData(document.forms[0]);
+      fd.set('__EVENTTARGET', 'ctl00$ContentPlaceHolder1$GrdNotice');
+      let all = rowsOf(document);
+      for (let p = 2; p <= 100; p++) {
+        fd.set('__EVENTARGUMENT', `Page$${p}`);
+        const html = await (
+          await fetch(location.href, { method: 'POST', body: fd, credentials: 'same-origin' })
+        ).text();
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const rows = rowsOf(doc);
+        if (!rows.length) break;
+        all = all.concat(rows);
+        for (const id of ['__VIEWSTATE', '__VIEWSTATEGENERATOR', '__EVENTVALIDATION']) {
+          const v = doc.getElementById(id)?.value;
+          if (v !== undefined) fd.set(id, v);
+        }
+      }
+      return all;
+    });
+
+    const today = new Date(Date.now() + 5.5 * 36e5); // India time, as a UTC-midnight date
+    const todayUTC = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+    const row = notices.find((r) => r[6].startsWith(`${rec.APP}:`)) ?? notices.find((r) => r[1] === rec.EPID);
+    if (!row) {
+      const alert = todayUTC >= EKHATA_ESCALATE ? ' · ⚠️ no notice yet: call CMC revenue section (7259585959)' : '';
+      return {
+        short: `${epid} · notice not out${alert}`,
+        status: `${epid} · public notice for ${rec.APP} not published yet (${notices.length} notices checked)${alert}`,
+        history: [],
+        latest: [`Public notices checked: ${notices.length}, none for ${rec.APP} or ePID ${rec.EPID}`],
+      };
+    }
+    const [, appNo] = row[6].match(/^(\d+):/);
+    const noticeDay = ddmmyyyy(row[8]);
+    const end = workingDaysAfter(noticeDay, 15, holidays);
+    const mutation = MUTATION[row[7]] ?? row[7];
+    // no decision 10 working days after the notice ended, while the ePID still shows its status as available
+    const late = todayUTC > workingDaysAfter(end, 10, holidays).getTime() && /available/i.test(epid);
+    const alert = late ? ' · ⚠️ no decision: call CMC revenue section (7259585959), quote ' + appNo : '';
+    return {
+      short: `${epid} · objections till ${dayText(end)}${alert}`,
+      status: `${epid} · notice ${row[8]} (${mutation}, app ${appNo}), objections till ${dayText(end)}${alert}`,
+      history: [`${row[8]}: Public notice for ${appNo} (${mutation}); objections till ${dayText(end)}`],
+      latest: [
+        `Notice created ${row[8]}`,
+        `Application ${appNo}, ${mutation}`,
+        `Objections till ${dayText(end)} (15 working days)`,
+      ],
+    };
+  } finally {
+    await browser?.close().catch(() => {});
+  }
+}
+
+/** 'dd-mm-yyyy' -> 'Wed 16 Dec 2026' ('' if not a date). */
+export function courtDay(d) {
+  const m = String(d ?? '').match(/(\d{1,2})-(\d{1,2})-(\d{4})/);
+  if (!m) return '';
+  const t = new Date(Date.UTC(m[3], m[2] - 1, m[1]));
+  return t
+    .toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+    .replace(',', '');
+}
+
+/**
+ * eCourts (district courts) by CNR number: the site's own page in headless Chrome (its search needs an in-page token),
+ * a 6-character captcha, then the case history and the last hearing's "business" (what was done that day).
+ * Result: short = the next date to attend; recap = the last hearing in brief; latest = the last hearing in full.
+ */
+export async function ecourts({ rec, cfg, log, read }) {
+  const HOME = 'https://services.ecourts.gov.in/ecourtindia_v6/';
+  let browser, page;
+  try {
+    let ok = false,
+      last = 'captcha not read';
+    for (let i = 0; i < cfg.captchaTries && !ok; i++) {
+      // a new Chrome per try: after a wrong captcha the page's token is spent
+      await browser?.close().catch(() => {});
+      browser = await puppeteer.launch({ headless: true, executablePath: cfg.chromePath, args: ['--no-first-run'] });
+      page = await browser.newPage();
+      await page.setUserAgent(UA);
+      await page.setViewport({ width: 1280, height: 900, deviceScaleFactor: 2 });
+      await page.goto(HOME, { waitUntil: 'networkidle2', timeout: 60000 });
+      const img = await page.waitForSelector('#captcha_image', { timeout: 30000 }).catch(() => null);
+      // The site turns a client away for a while (HTTP 405, "Search Page not Found") after a few lookups close
+      // together; trying again only makes it longer, so give up and let the next run check.
+      if (!img)
+        throw new Error(
+          `the site is turning this Mac away for now (${clip(await page.evaluate(() => document.body.innerText), 80)})`,
+        );
+      await page.waitForFunction((el) => el.complete && el.naturalWidth > 0, { timeout: 30000 }, img);
+      const shot = await img.screenshot();
+      const cap = await read(shot, 6);
+      if (cfg.debugCaptcha) fs.writeFileSync(path.join(cfg.data, `ecourts-cap-${i}-${cap}.png`), shot);
+      if (!cap) continue;
+      await page.$eval(
+        '#cino',
+        (el, v) => {
+          el.value = v;
+        },
+        rec.CNR,
+      );
+      await page.$eval(
+        '#fcaptcha_code',
+        (el, v) => {
+          el.value = v;
+        },
+        cap,
+      );
+      await page.click('#searchbtn');
+      ok = await page
+        .waitForSelector('#history_cnr .history_table', { timeout: 30000 })
+        .then(() => true)
+        .catch(() => false);
+      if (!ok)
+        last =
+          flat(
+            await page.evaluate(() =>
+              [...document.querySelectorAll('#history_cnr, .alert-danger, #msg-danger')]
+                .map((e) => e.innerText)
+                .join(' '),
+            ),
+          ) || 'no case details (wrong captcha?)';
+      if (cfg.debugCaptcha) log.info(`ecourts try ${i + 1}: read "${cap}" -> ${ok ? 'ok' : last}`);
+    }
+    if (!ok) throw new Error(`not accepted after ${cfg.captchaTries} tries: ${clip(last, 160)}`);
+    fs.writeFileSync(path.join(cfg.data, 'ecourts-last.html'), await page.$eval('#history_cnr', (el) => el.innerHTML));
+    const c = await page.$eval('#history_cnr', (root) => {
+      const t = (s) => (s ?? '').replace(/\s+/g, ' ').trim();
+      const label = {};
+      for (const tr of root.querySelectorAll('.case_details_table tr, .case_status_table tr')) {
+        const cells = [...tr.querySelectorAll('td, th')].map((x) => t(x.innerText));
+        for (let k = 0; k + 1 < cells.length; k += 2) if (cells[k]) label[cells[k].toLowerCase()] = cells[k + 1];
+      }
+      const rows = [...root.querySelectorAll('.history_table tr')]
+        .map((tr) => [...tr.querySelectorAll('td')].map((x) => t(x.innerText)))
+        .filter((r) => r.length >= 4 && /\d{2}-\d{2}-\d{4}/.test(r[1]));
+      return { label, rows };
+    });
+    const history = c.rows.toReversed().map(([judge, held, next, purpose]) => ({ judge, held, next, purpose })); // oldest first
+    const lastHearing = history.at(-1);
+    // what was done at the last hearing: its "Business on Date" link
+    let business = '';
+    const link = await page.$('.history_table a[onclick^="viewBusiness"]');
+    if (link) {
+      await link.evaluate((el) => el.click());
+      business = await page
+        .waitForFunction(() => document.querySelector('[id^="caseBusinessDiv"]:not(:empty)')?.innerText.trim(), {
+          timeout: 30000,
+        })
+        .then((h) => h.jsonValue())
+        .catch(() => '');
+      if (business) fs.writeFileSync(path.join(cfg.data, 'ecourts-business.txt'), business);
+    }
+    const did =
+      flat(business.match(/Business\s*:?\s*([\s\S]*?)(?:\n\s*Next (?:Purpose|Hearing|Date)|$)/i)?.[1] ?? '') || '';
+    const nextRaw = lastHearing?.next || c.label['next hearing date'] || '';
+    const next = courtDay(nextRaw) || flat(nextRaw);
+    const stage = c.label['case stage'] || lastHearing?.purpose || '';
+    const short = next ? `📅 Next: ${next}${stage ? ` · ${nice(stage)}` : ''}` : nice(stage || 'no date');
+    const heldDay = courtDay(lastHearing?.held);
+    return {
+      short,
+      status: [
+        next && `Next date ${next}`,
+        stage && `Stage ${stage}`,
+        c.label['court number and judge'] && `Court ${c.label['court number and judge']}`,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      history: history.map((h) => `${h.held}: ${h.purpose} (next ${h.next})`),
+      recap: lastHearing
+        ? clip(`Last date ${heldDay.replace(/ \d{4}$/, '')}: ${did || nice(lastHearing.purpose)}`, 140)
+        : '',
+      latest: lastHearing
+        ? lines(
+            `Hearing on ${heldDay || lastHearing.held}`,
+            field('Judge', lastHearing.judge),
+            field('Purpose', lastHearing.purpose),
+            field('Business', did || business),
+            field('Next date', next),
+          )
+        : [],
+    };
+  } finally {
+    await browser?.close().catch(() => {});
+  }
 }
 
 /** A TinyURL for `url` (free, no key), or null if TinyURL can't be reached. The caller keeps it, so once per URL. */

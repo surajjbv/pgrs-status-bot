@@ -1,7 +1,19 @@
 // Digest rules (the sites and the model are not called).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { brief, detail, digest, nice, readCaptcha, records, section, who } from './rules.js';
+import {
+  brief,
+  dayText,
+  ddmmyyyy,
+  detail,
+  digest,
+  nice,
+  readCaptcha,
+  records,
+  section,
+  who,
+  workingDaysAfter,
+} from './rules.js';
 
 const site = {
   key: 'emunicipal',
@@ -127,4 +139,43 @@ test('captcha: exactly len letters/digits from the model reply, else null', asyn
   assert.equal(await readCaptcha(Buffer.from([0x89]), 5, ask(' QGMPs\n')), 'QGMPs');
   assert.equal(await readCaptcha(Buffer.from([0x89]), 5, ask('Q G-M P s')), 'QGMPs');
   assert.equal(await readCaptcha(Buffer.from([0x89]), 6, ask('QGMPs')), null);
+});
+
+test('court case: CNR record, next date and last hearing recap in the summary', async () => {
+  const { courtDay } = await import('./sources.js');
+  assert.equal(courtDay('16-12-2026'), 'Wed 16 Dec 2026');
+  assert.equal(courtDay('soon'), '');
+  const [c] = records({ ECOURTS_CNR: 'XXAB010000012024' }).list;
+  assert.deepEqual([c.key, c.title, c.number, c.captcha], ['ecourts', 'Court Case', 'XXAB010000012024', true]);
+  const court = { ...site, key: 'ecourts', title: 'Court Case', number: 'XXAB01' };
+  const was = {
+    short: '📅 Next: Thu 1 Oct 2026 · Examination',
+    status: 'Next date Thu 1 Oct 2026',
+    history: ['17-08-2026: EXAMINATION (next 01-10-2026)'],
+    recap: 'Last date Mon 17 Aug: Examination',
+  };
+  const now = {
+    short: '📅 Next: Wed 16 Dec 2026 · Examination',
+    status: 'Next date Wed 16 Dec 2026',
+    history: [...was.history, '01-10-2026: EXAMINATION (next 16-12-2026)'],
+    recap: 'Last date Thu 1 Oct: Witness absent',
+  };
+  assert.equal(
+    section(court, was, now),
+    '🔔 *Court Case* · XXAB01 — 📅 Next: Thu 1 Oct 2026 · Examination → 📅 Next: Wed 16 Dec 2026 · Examination\n   ↳ Last date Thu 1 Oct: Witness absent\n   🔗 https://tinyurl.com/abc',
+  );
+  assert.equal(
+    section(court, now, now),
+    '✅ *Court Case* · XXAB01 — 📅 Next: Wed 16 Dec 2026 · Examination\n   ↳ Last date Thu 1 Oct: Witness absent\n   🔗 https://tinyurl.com/abc',
+  );
+});
+
+test('e-Khata: notice date, objection end (15 working days, skipping Sundays and 2nd/4th Saturdays)', () => {
+  const notice = ddmmyyyy('24/11/2026 16:22:39');
+  assert.equal(notice.toISOString().slice(0, 10), '2026-11-24');
+  // Tue 24 Nov: 28 Nov is the 4th Saturday, 12 Dec the 2nd: both skipped, so 15 working days end on Mon 14 Dec
+  assert.equal(dayText(workingDaysAfter(notice, 15)), 'Mon 14 Dec 2026');
+  // a holiday on 14 Dec pushes the end to the next working day
+  assert.equal(dayText(workingDaysAfter(notice, 15, new Set(['2026-12-14']))), 'Tue 15 Dec 2026');
+  assert.equal(ddmmyyyy('not a date'), null);
 });

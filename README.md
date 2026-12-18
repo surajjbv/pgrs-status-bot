@@ -31,7 +31,7 @@ nobody's favourite job, so this bot does it and tells the family only what chang
 
 <table>
   <tr>
-    <td align="center" width="33%"><h3>🔎</h3><b>Checks the portals</b><br><sub>Karnataka IPGRS, AP PGRS and AP eMunicipal, all at once, every evening at 20:00</sub></td>
+    <td align="center" width="33%"><h3>🔎</h3><b>Checks the portals</b><br><sub>Karnataka IPGRS, AP PGRS, AP eMunicipal and eCourts cases, all at once, every evening at 20:00</sub></td>
     <td align="center" width="33%"><h3>🧠</h3><b>Solves the captchas</b><br><sub>A local AI model reads each captcha; a wrong guess just tries again</sub></td>
     <td align="center" width="33%"><h3>💬</h3><b>One short WhatsApp</b><br><sub>Each application with its number, newest update and a short link; 🔔 marks a change. Below: each update in full</sub></td>
   </tr>
@@ -54,8 +54,8 @@ for anyone who wants to read more.
   </tr>
 </table>
 
-**Your applications** are groups of keys in `.env`: `IPGRS_…` (Karnataka), `PGRS_…` (AP) and `EMUN_…` (property
-tax). Each group has the application number plus, optionally, `_TITLE` (name in the message), `_URL` (the link) and
+**Your applications** are groups of keys in `.env`: `IPGRS_…` (Karnataka), `PGRS_…` (AP), `EMUN_…` (property
+tax) and `ECOURTS_CNR` (a court case: the message shows 📅 the next date to attend and what was done at the last hearing). Each group has the application number plus, optionally, `_TITLE` (name in the message), `_URL` (the link) and
 `_ENABLED=false` to pause it. To track a second one of the same kind, add a number to the prefix: `IPGRS2_ID`,
 `IPGRS2_MOBILE`, and so on. `.env.example` shows all of these.
 
@@ -79,12 +79,12 @@ once (the Karnataka link includes the grievance number) and then reused; set `"s
   <img src="https://img.shields.io/badge/whatsapp--web.js-headless%20Chrome-25D366?style=flat-square" alt="whatsapp-web.js">
 </p>
 
-- **Records** come from `.env` keys `<IPGRS|PGRS|EMUN>[n]_<FIELD>` (`records()` in rules.js: required fields,
+- **Records** come from `.env` keys `<IPGRS|PGRS|EMUN|ECOURTS>[n]_<FIELD>` (`records()` in rules.js: required fields,
   TITLE/URL/ENABLED, unknown keys are a config error). The key (`ipgrs`, `ipgrs2`, …) names the saved last result;
   `--only=<keys>` checks just those, even if disabled.
 - **One run = collect → decide → act.** Collect: IPGRS (JSON API, 5-character captcha), PGRS (headless Chrome, a
   new one per try, an 8 s wait before submitting, case-sensitive 6-character captcha), eMunicipal (public JSON
-  API), in parallel; up to `captchaTries` per site. Decide: compare with the last sent result. Act: send, then save.
+  API), eCourts (headless Chrome on the site's own CNR search, 6-character captcha, then the last hearing's business), in parallel; up to `captchaTries` per site. Decide: compare with the last sent result. Act: send, then save.
 - **The model** is shared with the other bots through a lease protocol (`kit.js`): loaded once, reused, unloaded by
   the last one out; LM Studio's memory guardrail stays on. If it can't be had, the run exits 75 and is retried.
   Captchas are read as plain text (measured more accurate than a JSON schema on Qwen3.8).
@@ -95,7 +95,7 @@ once (the Karnataka link includes the grievance number) and then reused; set `"s
 
 ```
 bot.js            the run: collect → decide → act
-sources.js        the three sites (HTTP, headless Chrome); each returns status, history and the newest update in full
+sources.js        the four sites (HTTP, headless Chrome); each returns status, history and the newest update in full
 rules.js          records from .env, captcha prompt, digest text with details (pure, tested)
 kit.js            shared kit: config, log, store, model sharing, WhatsApp, run, scheduler
 test.js · kit.test.js       npm test
@@ -103,7 +103,7 @@ config.json       public settings (runTimes, timezone, whatsappDir, captchaTries
 .env.example      personal values template: group + records (.env is gitignored)
 pii-check.sh      personal-data gate: bash pii-check.sh && git commit ...
 run-now.command   double-click = npm start
-data/             (gitignored) bot.db · bot.log · run.out · schedule.json · pgrs-last.html
+data/             (gitignored) bot.db · bot.log · run.out · schedule.json · pgrs-last.html · ecourts-last.html
 ```
 
 **Commands:** `npm start` · `npm test` · `npm run login` · `npm run schedule` / `unschedule`.
