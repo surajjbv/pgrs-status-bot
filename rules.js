@@ -154,25 +154,29 @@ export function brief(h) {
 
 /** A record's name in the message: title and application/grievance number. */
 const name = (site) => `*${site.title}*${site.number ? ` · ${site.number}` : ''}`;
+/** Position in the message as a keycap emoji: 1️⃣ … 9️⃣, 🔟, then '11.'. `i`: 0-based. */
+export const numeral = (i) => (i < 9 ? `${i + 1}\uFE0F\u20E3` : i === 9 ? '\u{1F51F}' : `${i + 1}.`);
 
 /**
- * One record's lines: ✅ unchanged, 🔔 changed, ⚠️ couldn't check; each ends with its link (`site.link`, the short
- * one, else `site.url`). `prev`: last sent result. `r.recap`, if the site gives one, replaces the newest history line
- * in brief (the court case: the last hearing and what was done).
+ * One record's lines: ✅ unchanged, 🔔 changed, ⚠️ couldn't check, each after its number (1️⃣ ✅ …, so the lines can be
+ * referred to by number); each ends with its link (`site.link`, the short one, else `site.url`). `prev`: last sent
+ * result. `r.recap`, if the site gives one, replaces the newest history line in brief (the court case: the last
+ * hearing and what was done). `i`: the record's 0-based position.
  */
-export function section(site, prev, r) {
+export function section(site, prev, r, i = 0) {
   const link = `   🔗 ${site.link || site.url}`;
-  if (r.error) return `⚠️ ${name(site)} — couldn't check today\n${link}`;
+  const n = numeral(i);
+  if (r.error) return `${n} ⚠️ ${name(site)} — couldn't check today\n${link}`;
   const short = r.short ?? r.status;
   const fresh = prev ? r.history.filter((h) => !prev.history.includes(h)) : [];
   if (!prev || (!fresh.length && prev.status === r.status))
     return [
-      `✅ ${name(site)} — ${short}`,
+      `${n} ✅ ${name(site)} — ${short}`,
       ...(r.recap ? [`   ↳ ${r.recap}`] : r.history.length ? [`   ↳ ${brief(r.history.at(-1))}`] : []),
       link,
     ].join('\n');
   const was = prev.short ?? prev.status;
-  const out = [`🔔 ${name(site)} — ${was !== short ? `${was} → ${short}` : short}`];
+  const out = [`${n} 🔔 ${name(site)} — ${was !== short ? `${was} → ${short}` : short}`];
   if (r.recap) out.push(`   ↳ ${r.recap}`);
   else if (fresh.length)
     out.push(`   ↳ ${brief(fresh.at(-1))}${fresh.length > 1 ? ` (+${fresh.length - 1} more)` : ''}`);
@@ -181,19 +185,23 @@ export function section(site, prev, r) {
 }
 
 /** One record's full latest update, as the site shows it (quoted), for the details at the bottom; null if none. */
-export function detail(site, r) {
+export function detail(site, r, i = 0) {
   if (r.error || !(r.status || r.latest?.length)) return null;
-  return [name(site), `Status: ${r.status}`, ...(r.latest ?? []).map((l) => `> ${clip(l, 2000)}`)].join('\n');
+  return [
+    `${numeral(i)} ${name(site)}`,
+    `Status: ${r.status}`,
+    ...(r.latest ?? []).map((l) => `> ${clip(l, 2000)}`),
+  ].join('\n');
 }
 
 /** The WhatsApp message: the summary, then the latest update of each in full. `model`: who read the captchas, if any. */
 export function digest(sites, prev, results, model, timeZone, now = new Date()) {
   const day = now.toLocaleDateString('en-GB', { timeZone, weekday: 'short', day: 'numeric', month: 'short' });
-  const details = sites.map((s) => detail(s, results[s.key])).filter(Boolean);
+  const details = sites.map((s, i) => detail(s, results[s.key], i)).filter(Boolean);
   return [
     `*Application status · ${day}*`,
     '',
-    sites.map((s) => section(s, prev[s.key], results[s.key])).join('\n\n'),
+    sites.map((s, i) => section(s, prev[s.key], results[s.key], i)).join('\n\n'),
     ...(details.length
       ? ['', '📋 *Details* · latest update on each site, as written there', '', details.join('\n\n')]
       : []),

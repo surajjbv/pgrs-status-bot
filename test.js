@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  numeral,
   brief,
   dayText,
   ddmmyyyy,
@@ -48,20 +49,20 @@ test('nice, who, brief', () => {
 
 test('section: number and link always; first sight, unchanged, changed, failed', () => {
   const same =
-    '✅ *Property Tax* · A-1 — Assistant approved\n   ↳ 29 Sep: Assistant Approved by B\n   🔗 https://tinyurl.com/abc';
+    '1️⃣ ✅ *Property Tax* · A-1 — Assistant approved\n   ↳ 29 Sep: Assistant Approved by B\n   🔗 https://tinyurl.com/abc';
   assert.equal(section(site, undefined, r1), same);
   assert.equal(section(site, r1, r1), same);
   assert.equal(
     section(site, r1, r2),
-    '🔔 *Property Tax* · A-1 — Assistant approved → Bill collector approved\n   ↳ 30 Sep: Bill Collector Approved by C D NAME\n   🔗 https://tinyurl.com/abc',
+    '1️⃣ 🔔 *Property Tax* · A-1 — Assistant approved → Bill collector approved\n   ↳ 30 Sep: Bill Collector Approved by C D NAME\n   🔗 https://tinyurl.com/abc',
   );
   assert.equal(
     section(site, r1, { error: 'HTTP 500' }),
-    "⚠️ *Property Tax* · A-1 — couldn't check today\n   🔗 https://tinyurl.com/abc",
+    "1️⃣ ⚠️ *Property Tax* · A-1 — couldn't check today\n   🔗 https://tinyurl.com/abc",
   );
   assert.equal(
     section({ ...site, number: '', link: null }, r1, { error: 'x' }),
-    "⚠️ *Property Tax* — couldn't check today\n   🔗 https://example.gov.in/status",
+    "1️⃣ ⚠️ *Property Tax* — couldn't check today\n   🔗 https://example.gov.in/status",
   );
 });
 
@@ -69,9 +70,9 @@ test('detail: status and the latest update in full, quoted; nothing for a failed
   const long = 'x '.repeat(400).trim();
   assert.equal(
     detail(site, { ...r1, latest: [...r1.latest, `Comments: ${long}`] }),
-    `*Property Tax* · A-1\nStatus: Assistant Approved\n> 29/09/2026 11:00:00\n> Assistant Approved\n> By: B\n> Comments: ${long}`,
+    `1️⃣ *Property Tax* · A-1\nStatus: Assistant Approved\n> 29/09/2026 11:00:00\n> Assistant Approved\n> By: B\n> Comments: ${long}`,
   );
-  assert.equal(detail(site, { status: 'Open', history: [] }), '*Property Tax* · A-1\nStatus: Open');
+  assert.equal(detail(site, { status: 'Open', history: [] }), '1️⃣ *Property Tax* · A-1\nStatus: Open');
   assert.equal(detail(site, { error: 'HTTP 500' }), null);
 });
 
@@ -82,13 +83,13 @@ test('digest: header, sections, details, model footer only when the model read c
     [
       '*Application status · Mon 5 Oct*',
       '',
-      '✅ *Property Tax* · A-1 — Assistant approved',
+      '1️⃣ ✅ *Property Tax* · A-1 — Assistant approved',
       '   ↳ 29 Sep: Assistant Approved by B',
       '   🔗 https://tinyurl.com/abc',
       '',
       '📋 *Details* · latest update on each site, as written there',
       '',
-      '*Property Tax* · A-1',
+      '1️⃣ *Property Tax* · A-1',
       'Status: Assistant Approved',
       '> 29/09/2026 11:00:00',
       '> Assistant Approved',
@@ -162,11 +163,11 @@ test('court case: CNR record, next date and last hearing recap in the summary', 
   };
   assert.equal(
     section(court, was, now),
-    '🔔 *Court Case* · XXAB01 — 📅 Next: Thu 1 Oct 2026 · Examination → 📅 Next: Wed 16 Dec 2026 · Examination\n   ↳ Last date Thu 1 Oct: Witness absent\n   🔗 https://tinyurl.com/abc',
+    '1️⃣ 🔔 *Court Case* · XXAB01 — 📅 Next: Thu 1 Oct 2026 · Examination → 📅 Next: Wed 16 Dec 2026 · Examination\n   ↳ Last date Thu 1 Oct: Witness absent\n   🔗 https://tinyurl.com/abc',
   );
   assert.equal(
     section(court, now, now),
-    '✅ *Court Case* · XXAB01 — 📅 Next: Wed 16 Dec 2026 · Examination\n   ↳ Last date Thu 1 Oct: Witness absent\n   🔗 https://tinyurl.com/abc',
+    '1️⃣ ✅ *Court Case* · XXAB01 — 📅 Next: Wed 16 Dec 2026 · Examination\n   ↳ Last date Thu 1 Oct: Witness absent\n   🔗 https://tinyurl.com/abc',
   );
 });
 
@@ -178,4 +179,13 @@ test('e-Khata: notice date, objection end (15 working days, skipping Sundays and
   // a holiday on 14 Dec pushes the end to the next working day
   assert.equal(dayText(workingDaysAfter(notice, 15, new Set(['2026-12-14']))), 'Tue 15 Dec 2026');
   assert.equal(ddmmyyyy('not a date'), null);
+});
+
+test('numbering: keycap emoji 1-9, then 🔟, then plain numbers; the record keeps its number in every section', () => {
+  assert.equal(numeral(0), '1\uFE0F\u20E3');
+  assert.equal(numeral(8), '9\uFE0F\u20E3');
+  assert.equal(numeral(9), '\u{1F51F}');
+  assert.equal(numeral(10), '11.');
+  assert.equal(section(site, r1, r1, 2).split('\n')[0], `3\uFE0F\u20E3 ✅ *Property Tax* · A-1 — Assistant approved`);
+  assert.equal(detail(site, r1, 1).split('\n')[0], `2\uFE0F\u20E3 *Property Tax* · A-1`);
 });
