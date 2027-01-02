@@ -433,3 +433,12 @@ test('otp: the newest incoming code after the time, own messages and older ones 
   assert.equal(codeIn(messageText({ text: null, ab: blob })), '908172');
   assert.equal(appleMs(Math.round((Date.UTC(2027, 0, 2) - Date.UTC(2001, 0, 1)) / 1000)), Date.UTC(2027, 0, 2));
 });
+
+test('captcha: any length from 4 to 8 characters, the count left to the model', async () => {
+  const { readAnyCaptcha } = await import('./lib/captcha.js');
+  const reply = (text) => async () => text;
+  assert.equal(await readAnyCaptcha('img', reply('SmkDBC')), 'SmkDBC'); // 6
+  assert.equal(await readAnyCaptcha('img', reply('ab-12cd')), 'ab12cd'); // symbols dropped
+  assert.equal(await readAnyCaptcha('img', reply('abc')), null); // 3: too short
+  assert.equal(await readAnyCaptcha('img', reply('abcdefghi')), null); // 9: too long
+});

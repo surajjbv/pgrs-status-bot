@@ -11,7 +11,7 @@ import path from 'node:path';
 import { parseEnv } from 'node:util';
 import puppeteer from 'puppeteer-core';
 import { llm, ROOT } from '../kit.js';
-import { readCaptcha } from '../lib/captcha.js';
+import { readAnyCaptcha } from '../lib/captcha.js';
 import { waitForCode } from '../lib/imessage-otp.js';
 
 // The login id comes from the bot's .env: PORTAL_LOGIN_ID. The RTI request numbers are RTI_ID, RTI2_ID, … in the same file.
@@ -31,8 +31,6 @@ const SEL = {
   submit: 'button[type="submit"]::-p-text(Login)',
   otp: 'input[autocomplete="one-time-code"], input[name*="otp" i], input[placeholder*="OTP" i]',
 };
-// The portal's captcha is 6 characters (seen in data/portal-captcha-try-1.png). PORTAL_CAPTCHA_LENGTH in .env overrides it.
-const CAPTCHA_LENGTH = Number(env.PORTAL_CAPTCHA_LENGTH || 6);
 
 /** The model's reply, logged: it's the captcha text only, and the captcha is what the site shows anyway. */
 async function askLogged(opts) {
@@ -73,8 +71,8 @@ export async function check() {
     const img = await page.$(SEL.captchaImage);
     if (img) {
       await page.waitForFunction((el) => el.complete && el.naturalWidth > 0, { timeout: 30000 }, img);
-      const text = await readCaptcha(await img.screenshot(), CAPTCHA_LENGTH, llm.ask);
-      console.log(`captcha read (${CAPTCHA_LENGTH} characters): ${text ? 'yes' : 'no, not that length'}`);
+      const text = await readAnyCaptcha(await img.screenshot(), llm.ask);
+      console.log(`captcha read: ${text ? `yes (${text.length} characters)` : 'no (outside 4 to 8 characters)'}`);
     }
   } finally {
     await browser.close().catch(() => {});
@@ -96,8 +94,10 @@ export async function login({ tries = 3 } = {}) {
       await page.waitForFunction((el) => el.complete && el.naturalWidth > 0, { timeout: 30000 }, img);
       const shot = await img.screenshot();
       fs.writeFileSync(path.join(ROOT, 'data', `portal-captcha-try-${i + 1}.png`), shot); // to see what was read
-      const text = await readCaptcha(shot, CAPTCHA_LENGTH, askLogged);
-      console.log(`  try ${i + 1}: captcha ${text ? 'read' : 'not read as exactly ' + CAPTCHA_LENGTH + ' characters'}`);
+      const text = await readAnyCaptcha(shot, askLogged);
+      console.log(
+        `  try ${i + 1}: captcha ${text ? `read (${text.length} characters)` : 'not read (outside 4 to 8 characters)'}`,
+      );
       if (!text) {
         await page.reload({ waitUntil: 'domcontentloaded' }); // a new captcha and empty fields next try
         await page.type(SEL.id, ACCOUNT);
