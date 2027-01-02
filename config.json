@@ -7,9 +7,13 @@
   "whatsappDir": "~/.local/state/whatsapp",
   "captchaTries": 8,
   "debugCaptcha": false,
+  "_alertDays": "days before an RTI appeal, court hearing or e-Khata objection date to warn at the top of the message",
+  "alertDays": [7, 3, 1],
+  "_ecourtsEveryDays": "days between eCourts checks (1 = daily). The site often refuses daily visitors: a higher number may get more answers",
+  "ecourtsEveryDays": 1,
   "_shortLinks": "TinyURL links in the message; each status-page URL is sent to tinyurl.com once. false: full links",
   "shortLinks": true,
   "chromePath": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   "_ekhataHolidays": "Karnataka holidays (yyyy-mm-dd) that do not count as working days for the e-Khata objection period; Sundays and 2nd/4th Saturdays are always skipped",
-  "ekhataHolidays": ["2026-12-25"]
+  "ekhataHolidays": ["2026-12-25", "2027-01-15", "2027-01-26"]
 }

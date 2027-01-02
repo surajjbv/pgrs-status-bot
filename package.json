@@ -11,6 +11,7 @@
     "start": "node --disable-warning=ExperimentalWarning bot.js",
     "test": "node --disable-warning=ExperimentalWarning --test",
     "login": "node --disable-warning=ExperimentalWarning bot.js --login",
+    "rti": "node rti.js",
     "schedule": "node kit.js schedule",
     "unschedule": "node kit.js unschedule",
     "check": "biome check .",

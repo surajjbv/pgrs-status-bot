@@ -41,8 +41,12 @@ If the Mac was asleep or off at send time, it sends 10 minutes after it wakes or
 
 The message has two parts. The top is a short summary: for each application its number, status, newest update and
 a short link (TinyURL, because WhatsApp can't link words) that opens its status page. Below it, **📋 Details**
-gives each application's newest update in full, with the date, action, officer and remarks as the site wrote them,
-for anyone who wants to read more.
+gives the newest update in full of each application that changed since the last message, with the date, action, officer and remarks as the site wrote them,
+for anyone who wants to read more. On a day without changes there are no details.
+RTI requests come in a second message of their own, in the same format.
+⏰ warnings stand at the top 7, 3 and 1 days before the last day for an RTI appeal, a court hearing or the end of the
+e-Khata objections (`alertDays` in config.json); one missed while the Mac was off comes with the next message.
+Dates of your own get the same warnings: `DATE_ON`, `DATE_WHAT` and `DATE_TITLE` in `.env`.
 
 ## 🚀 Set it up
 
@@ -55,7 +59,8 @@ for anyone who wants to read more.
 </table>
 
 **Your applications** are groups of keys in `.env`: `IPGRS_…` (Karnataka), `PGRS_…` (AP), `EMUN_…` (property
-tax) and `ECOURTS_CNR` (a court case: the message shows 📅 the next date to attend and what was done at the last hearing). Each group has the application number plus, optionally, `_TITLE` (name in the message), `_URL` (the link) and
+tax), `ECOURTS_CNR` (a court case: the message shows 📅 the next date to attend and what was done at the last hearing)
+and `RTI_…` (an AP RTI request: counts the days to the reply and the appeals; the bot does not read the RTI portal, so you note the stage yourself, and it reminds you when that note is a week old). Each group has the application number plus, optionally, `_TITLE` (name in the message), `_URL` (the link) and
 `_ENABLED=false` to pause it. To track a second one of the same kind, add a number to the prefix: `IPGRS2_ID`,
 `IPGRS2_MOBILE`, and so on. `.env.example` shows all of these.
 
@@ -79,12 +84,14 @@ once (the Karnataka link includes the grievance number) and then reused; set `"s
   <img src="https://img.shields.io/badge/whatsapp--web.js-headless%20Chrome-25D366?style=flat-square" alt="whatsapp-web.js">
 </p>
 
-- **Records** come from `.env` keys `<IPGRS|PGRS|EMUN|ECOURTS>[n]_<FIELD>` (`records()` in rules.js: required fields,
+- **Records** come from `.env` keys `<IPGRS|PGRS|EMUN|ECOURTS|EKHATA|RTI|DATE>[n]_<FIELD>` (`records()` in rules.js: required fields,
   TITLE/URL/ENABLED, unknown keys are a config error). The key (`ipgrs`, `ipgrs2`, …) names the saved last result;
   `--only=<keys>` checks just those, even if disabled.
 - **One run = collect → decide → act.** Collect: IPGRS (JSON API, 5-character captcha), PGRS (headless Chrome, a
   new one per try, an 8 s wait before submitting, case-sensitive 6-character captcha), eMunicipal (public JSON
   API), eCourts (headless Chrome on the site's own CNR search, 6-character captcha, then the last hearing's business), in parallel; up to `captchaTries` per site. Decide: compare with the last sent result. Act: send, then save.
+  eCourts refuses daily visitors, so it is asked every `ecourtsEveryDays` days; a failed or skipped check shows the last
+  known result. A retry of the same run time reuses what was already collected.
 - **The model** is shared with the other bots through a lease protocol (`kit.js`): loaded once, reused, unloaded by
   the last one out; LM Studio's memory guardrail stays on. If it can't be had, the run exits 75 and is retried.
   Captchas are read as plain text (measured more accurate than a JSON schema on Qwen3.8).
@@ -99,14 +106,14 @@ sources.js        the four sites (HTTP, headless Chrome); each returns status, h
 rules.js          records from .env, captcha prompt, digest text with details (pure, tested)
 kit.js            shared kit: config, log, store, model sharing, WhatsApp, run, scheduler
 test.js · kit.test.js       npm test
-config.json       public settings (runTimes, timezone, whatsappDir, captchaTries, debugCaptcha, shortLinks, model)
+config.json       public settings (runTimes, timezone, whatsappDir, captchaTries, debugCaptcha, ecourtsEveryDays, alertDays, ekhataHolidays, shortLinks, model)
 .env.example      personal values template: group + records (.env is gitignored)
 pii-check.sh      personal-data gate: bash pii-check.sh && git commit ...
 run-now.command   double-click = npm start
 data/             (gitignored) bot.db · bot.log · run.out · schedule.json · pgrs-last.html · ecourts-last.html
 ```
 
-**Commands:** `npm start` · `npm test` · `npm run login` · `npm run schedule` / `unschedule`.
+**Commands:** `npm start` · `npm test` · `npm run login` · `npm run rti` (opens each RTI portal in its own Chrome window: you sign in, a one-time code is read from iMessage and entered, then you note the stage; needs Full Disk Access for the terminal app, to read Messages) · `npm run schedule` / `unschedule`.
 **Code checks:** before committing run `npm run fix && npm run check && npm test` (Biome lint + format; GitHub CI runs the same on every push). A pre-commit hook runs these checks plus pii-check.sh automatically; turn it on once per clone with `git config core.hooksPath .githooks`.
 **When something fails:** a macOS notification; details in `data/bot.log` (`FAILED during …`) and `data/run.out`.
 **License:** MIT.
