@@ -271,11 +271,7 @@ export function records(env) {
  * The captcha's `len` letters/digits as the model reads them, or null. Plain text, not a JSON schema: measured on
  * Qwen3.8 (2026-10-05) a schema cost accuracy (10/19 accepted vs 13/20). `ask`: kit llm.ask.
  */
-export async function readCaptcha(img, len, ask) {
-  const prompt = `Read the ${len} characters in this captcha image, left to right. It is case-sensitive: keep each letter's upper or lower case exactly as drawn. Letters may overlap, be distorted, or be partly cut off at the edges; work out each one from the visible strokes. Ignore the dots and noise. Reply with only those ${len} characters, no spaces.`;
-  const code = (await ask({ user: prompt, images: [img], maxTokens: 20 })).replace(/[^A-Za-z0-9]/g, '');
-  return code.length === len ? code : null;
-}
+export { readCaptcha } from './lib/captcha.js';
 
 // A history line in brief: short date, no comments. '30/09/2026 12:32:41: X by Y — “…”' -> '30 Sep: X by Y'
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

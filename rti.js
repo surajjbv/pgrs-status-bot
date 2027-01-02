@@ -9,7 +9,7 @@ import readline from 'node:readline/promises';
 import { parseEnv } from 'node:util';
 import puppeteer from 'puppeteer-core';
 import { DATA, KIT_DEFAULTS, ROOT } from './kit.js';
-import { waitForCode } from './otp.js';
+import { waitForCode } from './lib/imessage-otp.js';
 import { records, rtiStatus, setEnv } from './rules.js';
 
 const file = path.join(ROOT, '.env');
@@ -68,7 +68,36 @@ const OTP_FIELD = () => {
  * watch began, types it in and presses Enter. Stops when done or when the window is closed. Never logs the code.
  */
 async function watchForCode(page, since) {
+  let lastShape = '';
   while (!page.isClosed()) {
+    // Record the page's fields (names, types, labels; never the values) each time the page changes, so the
+    // code step can be matched to what the portal shows. Written to data/rti-portal-pages.txt.
+    const shape = await page
+      .evaluate(() => ({
+        url: location.pathname,
+        fields: [...document.querySelectorAll('input, button, select')].map((i) =>
+          [
+            i.tagName,
+            i.type,
+            i.name,
+            i.id,
+            i.autocomplete,
+            i.placeholder,
+            i.maxLength > 0 ? i.maxLength : '',
+            i.textContent?.trim().slice(0, 30),
+            i.offsetParent !== null ? 'visible' : 'hidden',
+          ].join(' | '),
+        ),
+      }))
+      .catch(() => null);
+    const key = JSON.stringify(shape);
+    if (shape && key !== lastShape) {
+      lastShape = key;
+      fs.appendFileSync(
+        path.join(DATA, 'rti-portal-pages.txt'),
+        `${new Date().toISOString()} ${shape.url}\n${shape.fields.join('\n')}\n\n`,
+      );
+    }
     const shown = await page.evaluate(OTP_FIELD).catch(() => false);
     if (shown) {
       console.log('  one-time code asked: reading it from iMessage…');

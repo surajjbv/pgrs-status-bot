@@ -22,7 +22,7 @@ import {
   who,
   workingDaysAfter,
 } from './rules.js';
-import { appleMs, codeIn, latestCode, messageText } from './otp.js';
+import { appleMs, codeIn, latestCode, messageText } from './lib/imessage-otp.js';
 
 const site = {
   key: 'emunicipal',
