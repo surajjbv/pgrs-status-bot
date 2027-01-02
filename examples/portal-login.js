@@ -31,7 +31,15 @@ const SEL = {
   submit: 'button[type="submit"]::-p-text(Login)',
   otp: 'input[autocomplete="one-time-code"], input[name*="otp" i], input[placeholder*="OTP" i]',
 };
-const CAPTCHA_LENGTH = Number(env.PORTAL_CAPTCHA_LENGTH || 5); // TODO confirm on the portal; set PORTAL_CAPTCHA_LENGTH in .env
+// The portal's captcha is 6 characters (seen in data/portal-captcha-try-1.png). PORTAL_CAPTCHA_LENGTH in .env overrides it.
+const CAPTCHA_LENGTH = Number(env.PORTAL_CAPTCHA_LENGTH || 6);
+
+/** The model's reply, logged: it's the captcha text only, and the captcha is what the site shows anyway. */
+async function askLogged(opts) {
+  const reply = await llm.ask(opts);
+  console.log(`  model reply: "${String(reply).slice(0, 20)}" (${String(reply).length} characters)`);
+  return reply;
+}
 
 /** The password from the macOS Keychain (stored once with the `security` command above). */
 export function keychainPassword(account) {
@@ -86,7 +94,10 @@ export async function login({ tries = 3 } = {}) {
     for (let i = 0; i < tries; i++) {
       const img = await page.waitForSelector(SEL.captchaImage, { timeout: 30000 });
       await page.waitForFunction((el) => el.complete && el.naturalWidth > 0, { timeout: 30000 }, img);
-      const text = await readCaptcha(await img.screenshot(), CAPTCHA_LENGTH, llm.ask);
+      const shot = await img.screenshot();
+      fs.writeFileSync(path.join(ROOT, 'data', `portal-captcha-try-${i + 1}.png`), shot); // to see what was read
+      const text = await readCaptcha(shot, CAPTCHA_LENGTH, askLogged);
+      console.log(`  try ${i + 1}: captcha ${text ? 'read' : 'not read as exactly ' + CAPTCHA_LENGTH + ' characters'}`);
       if (!text) {
         await page.reload({ waitUntil: 'domcontentloaded' }); // a new captcha and empty fields next try
         await page.type(SEL.id, ACCOUNT);
